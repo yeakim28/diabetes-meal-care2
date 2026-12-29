@@ -733,7 +733,7 @@ SHEET.price = n => {
   return shell(n + ' 가격 비교', H`
     ${P.length ? H`<ul class="list">${P.map(d => H`<li><div class="g"><b>${MALL[d.mall]?.n || '가게'}</b> ${d === top1 && P.filter(x => x.unit === d.unit).length > 1 ? H`<span class="best">단가가 가장 싸요</span>` : ''}<br>${d.name || n} ${d.qty.toLocaleString()}${d.unit}<br><b class="j" style="font-size:1.25rem">${won(d.price)}</b> <span class="mut">${unitT(d)}</span><br><span class="mut">${d.src === 'me' ? '내가 확인' : '웹 검색, 결제 전 확인'} · ${stamp(d.at)}</span>${d.url ? H` <a class="mut" target="_blank" rel="noopener" href="${d.url}">가격 출처</a>` : ''}</div><div class="col"><button class="pri" data-a="bought1" data-v="${d.id}">샀어요</button><button class="txt mut" data-a="delPrice" data-v="${d.id}">빼기</button></div></li>`)}</ul>` : H`<p>${PRICE.none === n ? '웹에서 믿을 만한 가격을 찾지 못했어요. 아래 쇼핑몰에서 직접 보고 적어 주세요.' : '아직 비교할 가격이 없어요.'}</p>`}
     ${PRICE.err ? H`<p class="no" role="alert">${PRICE.err}</p>` : ''}
-    <button class="pri wide" data-a="findPrice" data-v="${n}" ${PRICE.busy ? R('disabled') : ''}>${PRICE.busy === n ? '여러 쇼핑몰을 찾고 있어요...' : PRICE.busy ? '다른 재료를 찾고 있어요' : P.length ? '다시 찾아보기' : 'AI로 가격 찾기'}</button>
+    <button class="pri wide" data-a="findPrice" data-v="${n}" ${PRICE.busy ? R('disabled') : ''}>${PRICE.busy === n ? '여러 쇼핑몰을 찾고 있어요...' : PRICE.busy ? '다른 재료를 찾고 있어요' : '참가격 무료 검색'}</button>
     <section><h3 class="j">쇼핑몰에서 직접 보기</h3><div class="row">${Object.values(MALL).filter(m => m.u).map(m => H`<a class="chip lk" target="_blank" rel="noopener" href="${m.u + q}">${m.n}${m.memo ? H` <span class="mut">${m.memo}</span>` : ''}</a>`)}</div></section>
     <form class="f" data-f="price"><h3 class="j">본 가격 적기</h3><input type="hidden" name="n" value="${n}">
       <div class="grid2"><label>어디서<select id="pm" name="mall">${Object.entries(MALL).map(([k, m]) => H`<option value="${k}">${m.n}</option>`)}</select></label><label>가격 (원)<input id="pp" name="price" inputmode="numeric" autocomplete="off"></label>
@@ -778,7 +778,7 @@ async function findAll() {
   }
   Object.assign(FA, { on: false, cur: '' }); if (route === 'shopping') render(); if (FA.i && !FA.err && !FA.stop) toast('최저가를 다 찾았어요');
 }
-let autoT; const autoFind = () => { clearTimeout(autoT); autoT = setTimeout(() => { if (location.hash === '#shopping' && settings().autoP && !FA.on && !FA.err && !FA.stop && !S.demo && !document.hidden && needPrice().length) findAll(); }, 900); };
+const autoFind = () => {}; // Public API is manually queried.
 S.subs.push(autoFind); addEventListener('hashchange', () => { FA.stop = FA.on && FA.stop; FA.err = ''; autoFind(); });
 const PRICE_ACT = {
   price(n) { PRICE.err = PRICE.none = ''; sheet('price', n); }, findPrice,
@@ -791,6 +791,41 @@ const PRICE_ACT = {
 const PRICE_FORM = {
   price(f) { const num = k => +String(f.get(k)).replace(/,/g, ''), n = f.get('n'), price = Math.round(num('price')), qty = num('qty'); if (!(price >= 10 && price <= 1e6)) throw '가격을 숫자로 적어 주세요.'; if (!(qty > 0 && qty <= 1e5)) throw '양을 숫자로 적어 주세요. 300g이면 300이에요.'; put({ kind: 'price', n, mall: f.get('mall'), name: '', price, qty, unit: f.get('unit'), src: 'me' }); sheet('price', n); toast('비교에 넣었어요'); return true; },
 };
+
+/* Public data price connection. No patient data is transmitted. */
+const CP={url:'',code:'',region:'전국',busy:false,error:'',items:null};
+try{CP.url=localStorage.getItem('nyami-champrice-url')||'';CP.region=localStorage.getItem('nyami-champrice-region')||'전국'}catch{}
+const CP_REGIONS=['전국','서울','부산','대구','인천','광주','대전','울산','세종','경기','강원','충북','충남','전북','전남','경북','경남','제주'];
+function cpUrl(s){try{const u=new URL(s);return u.protocol==='https:'&&u.hostname.endsWith('.workers.dev')&&!u.username&&!u.password&&!u.search&&!u.hash&&u.pathname==='/'?u.origin:''}catch{return ''}}
+async function cpRequest(path,body){
+ const r=await fetch(CP.url+path,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+CP.code},body:JSON.stringify(body),cache:'no-store',signal:AbortSignal.timeout(65000)});
+ const j=await r.json().catch(()=>({error:'invalid_response'}));if(!r.ok)throw Error(j.error||'invalid_response');return j;
+}
+const cpError=e=>({invalid_demo_code:'시연 접속 코드가 맞지 않아요.',server_not_configured:'서버에 인증키와 접속 코드를 먼저 등록해 주세요.',public_api_error:'공공데이터 API를 읽지 못했어요. 활용 승인, 인증키, 응답 설정을 확인해 주세요.',unsupported_ingredient:'이 식재료는 검색 대상에 없어요.',rate_limited:'잠시 기다린 후 다시 검색해 주세요.'}[e.message]||'서버 주소와 인터넷 연결을 확인해 주세요.');
+SHEET.cpConnect=n=>shell('참가격 API 연결',H`
+ <p>한국소비자원 조사 가격을 무료로 불러와요. API 인증키는 여기에 넣지 마세요. Worker에 따로 저장한 시연 접속 코드만 입력하세요.</p>
+ <p class="mut">식재료 이름과 시·도만 전송합니다. 혈당, 건강정보, 이름, 정확한 위치는 보내지 않아요.</p>
+ ${CP.error?H`<p class="no" role="alert">${CP.error}</p>`:''}
+ <form class="f" data-f="cpConnect"><input type="hidden" name="n" value="${n||''}">
+ <label>Cloudflare Worker 주소<input name="url" type="url" required value="${CP.url}" placeholder="https://dangdangi-price.계정.workers.dev"></label>
+ <label>시연 접속 코드<input type="password" name="code" required minlength="24" autocomplete="off"></label>
+ <button class="pri wide" ${CP.busy?R('disabled'):''}>${CP.busy?'공공데이터 연결 확인 중...':'연결 확인'}</button></form>
+ <p class="mut">접속 코드는 브라우저를 새로고침하면 다시 입력해야 해요.</p>`);
+SHEET.cpPrices=n=>shell(n+' 참가격 비교',H`
+ <form class="f" data-f="cpSearch"><input type="hidden" name="n" value="${n}">
+ <label>비교 지역<select name="region">${CP_REGIONS.map(r=>H`<option ${r===CP.region?R('selected'):''}>${r}</option>`)}</select></label>
+ <button class="pri wide" ${CP.busy?R('disabled'):''}>${CP.busy?'조사 가격 불러오는 중...':'참가격 검색하기'}</button></form>
+ ${CP.error?H`<p class="no" role="alert">${CP.error}</p>`:''}
+ ${CP.items===null?'':CP.items.length?CP.items.map(g=>H`<section><h3 class="j">${g.name}</h3><ul class="list">${g.items.map((r,i)=>H`<li><div class="g"><b>${r.store}</b>${i===0?H` <span class="best">조회 결과 중 가장 저렴</span>`:''}<br><span class="mut">${r.address}</span><br><b class="j" style="font-size:1.3rem">${won(r.price)}</b> ${r.discount?'· 조사 당시 할인':''}<br><span class="mut">조사일 ${r.date}</span></div></li>`)}</ul></section>`):H`<p>선택한 지역의 조사 가격을 찾지 못했어요. 다른 지역을 선택하거나 직접 가격을 확인해 주세요.</p>`}
+ <p class="mut">최근 조사 기준이며 실시간 매장가·재고가 아닙니다. 같은 상품끼리 비교하며 등록 상품 중 최대 3개를 조회합니다. 시·도 선택은 가까운 지점임을 보장하지 않습니다.</p>
+ <a class="chip lk" href="https://www.price.go.kr/" target="_blank" rel="noopener">출처: 한국소비자원 참가격</a>
+ <button class="sec wide" data-a="price" data-v="${n}">뒤로 · 직접 가격 비교</button>
+ <button class="txt wide" data-a="cpConnect" data-v="${n}">서버 연결 관리</button>`);
+PRICE_ACT.cpConnect=n=>{CP.error='';sheet('cpConnect',n||'')};
+PRICE_ACT.findPrice=n=>{CP.error='';CP.items=null;if(!CP.code)sheet('cpConnect',n);else sheet('cpPrices',n)};
+PRICE_FORM.cpConnect=f=>{if(CP.busy)return true;const n=f.get('n'),url=cpUrl(String(f.get('url')||'')),code=String(f.get('code')||'');if(!url||code.length<24)throw 'Worker 주소와 24자 이상 접속 코드를 입력해 주세요.';CP.url=url;CP.code=code;CP.busy=true;CP.error='';sheet('cpConnect',n);(async()=>{try{const r=await cpRequest('/connect',{});if(!r.connected)throw Error('invalid_response');try{localStorage.setItem('nyami-champrice-url',url)}catch{};CP.busy=false;toast('참가격 API 연동을 확인했어요');if(n){CP.items=null;sheet('cpPrices',n)}else $('sheet').close()}catch(e){CP.code='';CP.busy=false;CP.error=cpError(e);sheet('cpConnect',n)}})();return true};
+PRICE_FORM.cpSearch=f=>{if(CP.busy)return true;const n=f.get('n'),region=f.get('region');if(!CP_REGIONS.includes(region))throw '지역을 선택해 주세요.';const ingredient=canon(n);CP.region=region;try{localStorage.setItem('nyami-champrice-region',region)}catch{};CP.busy=true;CP.error='';CP.items=null;sheet('cpPrices',n);(async()=>{try{const r=await cpRequest('/price',{ingredient,region});if(!Array.isArray(r.groups))throw Error('invalid_response');CP.items=r.groups}catch(e){CP.error=cpError(e)}finally{CP.busy=false;if($('sheet').open&&$('sheetT')?.textContent===n+' 참가격 비교')sheet('cpPrices',n)}})();return true};
+
 </script>
 <script>
 /* ===== pantry.js ===== */
@@ -913,8 +948,7 @@ V.shopping = () => {
   const row = x => { const i = L.indexOf(x), d = deal(x.n), p = price(x.n), b = bestOf(x.n); return H`<li><input type="checkbox" class="ck" id="c-${i}" data-a="tick" data-v="${x.n}" ${x.done ? R('checked') : ''}><div class="g"><label for="c-${i}" class="${x.done ? 'done' : ''}" style="font-size:1.05rem;display:block">${x.n} ${x.use?.length ? H`<span class="mut">${amtText(x.amt)}</span>` : ''}</label><span class="mut">${FA.cur === x.n ? H`<b class="find">최저가 찾는 중...</b>` : b ? H`${b.url ? H`<a class="low1" target="_blank" rel="noopener" href="${b.url}">${MALL[b.mall]?.n || '가게'} ${won(b.price)}</a>` : H`<b class="ok">${MALL[b.mall]?.n || '가게'} ${won(b.price)}</b>`} ${b.qty.toLocaleString()}${b.unit}, ${unitT(b)}` : d ? H`<b class="ok">${d.store} 특가 ${won(d.price)}</b>` : H`${NONE.has(x.n) ? '웹에서 못 찾았어요. ' : ''}${p ? H`한 끼 ${won(p * ppl())} <span class="sample">샘플</span>` : '가격 정보 없음'}`}</span></div><button class="sec sm" data-a="price" data-v="${x.n}" aria-label="${x.n} 가격 비교">비교</button><button class="x" data-a="unshop" data-v="${x.n}" aria-label="${x.n} 빼기">${R(ICON.x)}</button></li>`; };
   return H`<div class="page">${banner('shopping', '메뉴에 맞춰 살 것만', `${ppl()}인분이에요. ${settings().wbud ? `이번 주 약 ${won((week7(), WK.cost))} / 예산 ${won(settings().wbud)}${WK.cost > settings().wbud ? '. 제일 저렴하게 짜도 조금 넘어요' : ''}` : `이번 주 약 ${won((week7(), WK.cost))}`}`)}
     <section><div class="seg" role="group" aria-label="며칠 치 장보기">${[[1, '오늘'], [3, '3일 치'], [7, '일주일 치']].map(([n, t]) => H`<button data-a="span" data-v="${n}" aria-pressed="${span() === n}">${t}</button>`)}</div>
-    ${left.length ? H`<div class="fa">${FA.on ? H`<p class="j" role="status">${FA.stop ? '마무리하고 있어요' : `${FA.cur} 최저가 찾는 중`} <span>${FA.i + 1} / ${FA.all}</span></p><div class="bar"><i style="width:${(FA.i + .4) / FA.all * 100}%"></i></div>${FA.stop ? '' : H`<button class="txt" data-a="stopAll">멈추기</button>`}` : H`<button class="pri wide" data-a="findAll">${need ? `재료 ${need}가지 최저가 찾기` : '최저가 다시 찾기'}</button>${got ? H`<p><b>${got}가지</b>는 가격을 찾았어요. 이름 아래 가격을 누르면 그 쇼핑몰이 열려요.</p>` : H`<p class="mut">쓱닷컴, 쿠팡, 컬리, 롯데온에서 찾아 단가가 제일 싼 것을 보여드려요. 재료마다 조금씩 시간이 걸려요.</p>`}`}
-      ${FA.err ? H`<p class="no" role="alert">${FA.err.replace('아래 쇼핑몰에서', '재료 옆 비교를 눌러 쇼핑몰에서')}</p>` : ''}<label class="sw" style="display:flex"><input type="checkbox" class="ck" id="autoP" data-a="autoP" ${settings().autoP ? R('checked') : ''}>메뉴가 바뀌면 새 재료도 자동으로 찾기</label></div>` : ''}
+    ${left.length ? H`<div class="fa"><button class="pri wide" data-a="cpConnect">${CP.code?'참가격 연결 관리':'참가격 무료 API 연결하기'}</button><p class="mut">재료 옆 '비교'를 눌러 지역별 한국소비자원 조사 가격을 검색해요. 조사일 기준이며 현재 매장가와 다를 수 있어요.</p></div>`:''}
     ${[...G].map(([k, a]) => H`<h4 class="gh">${a[0].from && !a[0].done ? H`<button data-a="goDay" data-v="${a[0].day}">${k}${R(ICON.go)}</button>` : k}</h4><ul class="list">${a.map(row)}</ul>`)}
     ${L.length ? H`<p style="margin-top:10px">남은 ${left.length}개, 약 <b class="j" style="font-size:1.3rem">${won(tot)}</b>${unk ? ` (가격 모르는 ${unk}개 제외)` : ''}</p><div class="row">${L.some(x => x.done) ? H`<button class="pri" data-a="bought">산 것을 우리 집 재료에 넣기</button>` : ''}<button class="txt" data-a="copy">목록 복사</button></div>` : H`<p class="ok" style="margin-top:10px">집에 있는 재료로 충분해요. 살 것이 없어요.</p>`}
     ${sk.length ? H`<button class="txt mut" data-a="unskip">뺀 재료 ${sk.length}개 되돌리기</button>` : ''}
