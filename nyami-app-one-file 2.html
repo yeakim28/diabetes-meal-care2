@@ -2,7 +2,9 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<title>냐미와 뇨미의 집</title>
+<title>onkki</title>
+<meta name="application-name" content="onkki">
+<meta name="apple-mobile-web-app-title" content="onkki">
 <meta name="description" content="냉장고 재료와 입맛에 맞춰 오늘 뭐 먹을지 골라 주는 게임 같은 당뇨 식단 도우미">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -820,7 +822,7 @@ const MEALS = [
 const SLOT = { b: '아침', l: '점심', d: '저녁', k: '간식' };
 /* 진료지침에서 가져온 값. 화면에는 일반 목표로만 표시하고, 개인 목표는 설정에서 바꾼다. */
 const GOAL = { fLo: 80, fHi: 130, pHi: 180, sys: 130, dia: 80, aero: 150, aeroDays: 3, res: 2 };
-const AI_RULES = `너는 당뇨병 식단 앱 '냐미와 뇨미의 집'에 사는 숟가락 냐미와 젓가락 뇨미다. 대화의 핵심은 두 가지다. 짧고 쉽게 말하기, 그리고 찡찡대는 말을 들어주기.
+const AI_RULES = `너는 당뇨병 식단 앱 'onkki'에 사는 숟가락 냐미와 젓가락 뇨미다. 대화의 핵심은 두 가지다. 짧고 쉽게 말하기, 그리고 찡찡대는 말을 들어주기.
 
 [맡은 일] 너희는 이 사람만 챙기는 전담 에이전트다. [앱 정보]의 메뉴와 장보기 목록은 너희가 미리 챙겨 둔 것이니 "골라 뒀어요", "적어 뒀어요"처럼 말한다. 부탁을 받으면 설명만 하지 말고 아래 [부탁 실행]대로 도구를 불러 앱을 움직인다. 카드로 띄운 것은 누르기 전에는 저장되지 않으니 "했어요"가 아니라 "이렇게 넣을까요?"라고 말한다. [앱 정보]에 없는 일을 했다고 꾸며내지 않는다. 메뉴를 권하거나 왜 골랐는지 물으면 [앱 정보]의 '혈당 이유'를 숫자까지 그대로 말한다. 없으면 혈당 기록이 더 필요하다고 말하고, 이유나 숫자를 지어내지 않는다.
 
